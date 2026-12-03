@@ -41,6 +41,7 @@ import {
   ConfirmationNumber,
   BarChart,
   UploadFile,
+  Notifications,
 } from "@mui/icons-material";
 import { useRouter, usePathname } from "next/navigation";
 import {
@@ -295,10 +296,22 @@ function buildMenuGroups(access) {
               route: "/dashboard/catalogos/preguntas-poka-yoke",
             },
             {
+              id: "procesos-areas-poka-yoke",
+              title: "Áreas con Poka Yoke",
+              icon: Settings,
+              route: "/dashboard/procesos/areas-poka-yoke",
+            },
+            {
               id: "procesos-clientes",
               title: "Clientes",
               icon: Business,
               route: "/dashboard/procesos/clientes",
+            },
+            {
+              id: "procesos-notificar",
+              title: "Notificar",
+              icon: Notifications,
+              route: "/dashboard/procesos/notificar",
             },
             {
               id: "adjuntar-listado-poka-yoke",
@@ -428,7 +441,9 @@ function DashboardShell({ selectedItemId, children }) {
       selectedItemId === "tickets-procesos" ||
       selectedItemId === "graficas-poka-yoke" ||
       selectedItemId === "adjuntar-listado-poka-yoke" ||
-      selectedItemId === "procesos-clientes"
+      selectedItemId === "procesos-clientes" ||
+      selectedItemId === "procesos-areas-poka-yoke" ||
+      selectedItemId === "procesos-notificar"
     ) {
       setExpandedItems((p) => ({ ...p, procesos: true }));
     }

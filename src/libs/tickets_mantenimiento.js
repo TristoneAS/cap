@@ -1,4 +1,9 @@
 import { capDb } from "@/libs/cap_db";
+import {
+  procesarNotificacionesTicketPostSync,
+  procesarNotificacionesTrasActualizarMantenimiento,
+  procesarNotificacionesTrasDevolucionProcesos,
+} from "@/libs/notificar_tickets_poka";
 
 /**
  * Un ticket por área + sub área + periodo_mes; incluye todos los hallazgos Poka Yoke (No) del mes.
@@ -37,6 +42,13 @@ export async function sincronizarTicketsDesdePoka(idAuditoria, db = capDb) {
     );
     return { ticketId: null, items: 0 };
   }
+
+  const [prevTicketRows] = await db.query(
+    `SELECT id_ticket, estado FROM tickets_mantenimiento
+     WHERE id_area = ? AND id_sub_area = ? AND periodo_mes = ?`,
+    [id_area, id_sub_area, periodo_mes],
+  );
+  const estadoAnterior = prevTicketRows[0]?.estado ?? null;
 
   const ref = negativas[0];
   await db.query(
@@ -88,6 +100,12 @@ export async function sincronizarTicketsDesdePoka(idAuditoria, db = capDb) {
     [idTicket, ...ids],
   );
 
+  try {
+    await procesarNotificacionesTicketPostSync(idTicket, estadoAnterior, db);
+  } catch (notifErr) {
+    console.error("Notificación ticket mantenimiento (no bloquea sync):", notifErr);
+  }
+
   return { ticketId: idTicket, items: negativas.length };
 }
 
@@ -105,7 +123,9 @@ export const TICKET_ESTADOS_MANTENIMIENTO = ["abierto", "en_proceso", "resuelto"
 const TICKET_LIST_SELECT = `
   SELECT t.id_ticket, t.id_area, t.id_sub_area, t.periodo_mes, t.estado,
          t.emp_id_asignado, t.emp_nombre_asignado, t.notas_resolucion, t.notas_cierre,
+         t.notas_devolucion,
          t.fecha_creacion, t.fecha_modificacion, t.fecha_resolucion, t.fecha_cierre,
+         t.fecha_devolucion,
          a.nombre AS area_nombre, sa.nombre AS sub_area_nombre,
          COUNT(i.id_item) AS total_hallazgos
   FROM tickets_mantenimiento t
@@ -134,7 +154,9 @@ export async function listTickets(
   sql += `
     GROUP BY t.id_ticket, t.id_area, t.id_sub_area, t.periodo_mes, t.estado,
              t.emp_id_asignado, t.emp_nombre_asignado, t.notas_resolucion, t.notas_cierre,
+             t.notas_devolucion,
              t.fecha_creacion, t.fecha_modificacion, t.fecha_resolucion, t.fecha_cierre,
+             t.fecha_devolucion,
              a.nombre, sa.nombre
     ORDER BY t.fecha_modificacion DESC, t.id_ticket DESC
     LIMIT ?
@@ -196,6 +218,17 @@ export function validarCierreProcesos(estadoActual, estadoNuevo) {
   return { ok: true };
 }
 
+export function validarDevolucionProcesos(estadoActual) {
+  if (estadoActual !== "resuelto") {
+    return {
+      ok: false,
+      error:
+        "Solo se pueden devolver a Mantenimiento los tickets en estado Resuelto (pendientes de verificación).",
+    };
+  }
+  return { ok: true };
+}
+
 export async function actualizarTicketMantenimiento(
   idTicket,
   { estado, notas_resolucion },
@@ -226,7 +259,9 @@ export async function actualizarTicketMantenimiento(
   } else if (fechaResolucion) {
     await db.query(
       `UPDATE tickets_mantenimiento
-       SET estado = ?, notas_resolucion = ?, fecha_resolucion = ?, fecha_modificacion = NOW()
+       SET estado = ?, notas_resolucion = ?, fecha_resolucion = ?,
+           notas_devolucion = NULL, fecha_devolucion = NULL,
+           fecha_modificacion = NOW()
        WHERE id_ticket = ?`,
       [estadoNuevo, notas, fechaResolucion, idTicket],
     );
@@ -237,6 +272,17 @@ export async function actualizarTicketMantenimiento(
        WHERE id_ticket = ?`,
       [estadoNuevo, notas, idTicket],
     );
+  }
+
+  try {
+    await procesarNotificacionesTrasActualizarMantenimiento(
+      idTicket,
+      estadoActual,
+      estadoNuevo,
+      db,
+    );
+  } catch (notifErr) {
+    console.error("Notificación ticket tras actualización:", notifErr);
   }
 
   return { ok: true, estado: estadoNuevo };
@@ -268,6 +314,52 @@ export async function cerrarTicketProcesos(
   );
 
   return { ok: true, estado: "cerrado" };
+}
+
+/** Procesos regresa el ticket a Mantenimiento (estado Abierto) si la corrección no es válida. */
+export async function regresarTicketAMantenimiento(
+  idTicket,
+  { notas_devolucion },
+  db = capDb,
+) {
+  const notas = String(notas_devolucion ?? "").trim();
+  if (!notas) {
+    return {
+      error: "Indique el motivo por el que devuelve el ticket a Mantenimiento.",
+      status: 400,
+    };
+  }
+
+  const [existing] = await db.query(
+    "SELECT id_ticket, estado FROM tickets_mantenimiento WHERE id_ticket = ?",
+    [idTicket],
+  );
+  if (!existing.length) return { error: "Ticket no encontrado", status: 404 };
+
+  const estadoActual = existing[0].estado;
+  const val = validarDevolucionProcesos(estadoActual);
+  if (!val.ok) return { error: val.error, status: 400 };
+
+  const ahora = new Date();
+
+  await db.query(
+    `UPDATE tickets_mantenimiento
+     SET estado = 'abierto',
+         fecha_resolucion = NULL,
+         notas_devolucion = ?,
+         fecha_devolucion = ?,
+         fecha_modificacion = NOW()
+     WHERE id_ticket = ?`,
+    [notas, ahora, idTicket],
+  );
+
+  try {
+    await procesarNotificacionesTrasDevolucionProcesos(idTicket, db);
+  } catch (notifErr) {
+    console.error("Notificación tras devolución a Mantenimiento:", notifErr);
+  }
+
+  return { ok: true, estado: "abierto" };
 }
 
 export const ITEMS_SELECT = `

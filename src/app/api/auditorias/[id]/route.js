@@ -124,6 +124,7 @@ export async function GET(request, { params }) {
       respuestas_si: respuestasSi,
       total_preguntas: totalPreguntas,
       poka_yoke: {
+        aplica: poka.aplica !== false,
         pregunta_exenta: POKA_EXENTA_PREGUNTA_TEXTO,
         exenta: poka.exenta,
         preguntas: poka.preguntas,

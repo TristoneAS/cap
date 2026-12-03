@@ -1,5 +1,6 @@
 import { capDb } from "@/libs/cap_db";
 import { calcularPorcentajeCumplimiento } from "@/libs/auditoria_score";
+import { areaAuditoriaAplicaPoka } from "@/libs/procesos_areas_poka_yoke";
 
 export async function countPreguntasPokaActivas(db = capDb) {
   const [rows] = await db.query(
@@ -17,7 +18,22 @@ export async function fetchExentaPoka(idAuditoria, db = capDb) {
   return exenta === "si" || exenta === "no" ? exenta : null;
 }
 
+const POKA_NO_APLICA = {
+  aplica: false,
+  exenta: null,
+  preguntas: [],
+  total_preguntas: 0,
+  respondidas: 0,
+  respuestas_si: 0,
+  porcentaje: null,
+};
+
 export async function buildPokaChecklist(idAuditoria, cerrada, db = capDb) {
+  const aplica = await areaAuditoriaAplicaPoka(idAuditoria, db);
+  if (!aplica) {
+    return { ...POKA_NO_APLICA };
+  }
+
   const exenta = await fetchExentaPoka(idAuditoria, db);
 
   const [respuestas] = await db.query(
@@ -77,6 +93,7 @@ export async function buildPokaChecklist(idAuditoria, cerrada, db = capDb) {
       : null;
 
   return {
+    aplica: true,
     exenta,
     preguntas: exenta === "no" ? checklist : [],
     total_preguntas,
@@ -146,6 +163,11 @@ async function validarItemNoConforme(item, db) {
  * Guarda exención y respuestas Poka Yoke (separado de auditoria_respuestas).
  */
 export async function guardarPokaYoke(idAuditoria, pokaPayload, db = capDb) {
+  const aplica = await areaAuditoriaAplicaPoka(idAuditoria, db);
+  if (!aplica) {
+    return { ok: true, omitido: true };
+  }
+
   if (!pokaPayload || typeof pokaPayload !== "object") {
     return { error: "Debe indicar si el área está exenta de Poka Yoke (Sí o No)", status: 400 };
   }
@@ -217,6 +239,9 @@ export async function guardarPokaYoke(idAuditoria, pokaPayload, db = capDb) {
 }
 
 export async function pokaCumpleParaCompletar(idAuditoria, db = capDb) {
+  const aplica = await areaAuditoriaAplicaPoka(idAuditoria, db);
+  if (!aplica) return true;
+
   const exenta = await fetchExentaPoka(idAuditoria, db);
   if (!exenta) return false;
 

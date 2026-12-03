@@ -274,6 +274,19 @@ export default function TicketsMantenimiento() {
                   </Alert>
                 ) : (
                   <>
+                    {detalle.notas_devolucion ? (
+                      <Alert severity="warning" sx={{ mb: 0.5 }}>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                          Devuelto por Procesos
+                          {detalle.fecha_devolucion
+                            ? ` · ${String(detalle.fecha_devolucion).slice(0, 16).replace("T", " ")}`
+                            : ""}
+                        </Typography>
+                        <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: "pre-wrap" }}>
+                          {detalle.notas_devolucion}
+                        </Typography>
+                      </Alert>
+                    ) : null}
                     <TextField
                       select
                       fullWidth

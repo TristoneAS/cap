@@ -54,7 +54,9 @@ export default function TicketsProcesos() {
   const [error, setError] = useState("");
   const [detalle, setDetalle] = useState(null);
   const [notasCierre, setNotasCierre] = useState("");
+  const [notasDevolucion, setNotasDevolucion] = useState("");
   const [saving, setSaving] = useState(false);
+  const [devolviendo, setDevolviendo] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -85,6 +87,39 @@ export default function TicketsProcesos() {
   const abrirDetalle = (row) => {
     setDetalle(row);
     setNotasCierre("");
+    setNotasDevolucion("");
+  };
+
+  const devolverAMantenimiento = async () => {
+    if (!detalle || detalle.estado !== "resuelto") return;
+    const motivo = notasDevolucion.trim();
+    if (!motivo) {
+      setError("Indique el motivo de la devolución a Mantenimiento.");
+      return;
+    }
+    setDevolviendo(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/procesos/tickets/${detalle.id_ticket}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          accion: "devolver",
+          notas_devolucion: motivo,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setError(data.error || "No se pudo devolver el ticket");
+        return;
+      }
+      setDetalle(null);
+      load();
+    } catch {
+      setError("Error al devolver el ticket");
+    } finally {
+      setDevolviendo(false);
+    }
   };
 
   const cerrarTicket = async () => {
@@ -118,8 +153,9 @@ export default function TicketsProcesos() {
       <Box sx={{ maxWidth: PAGE_MAX_WIDTH, mx: "auto", width: "100%" }}>
         <Typography sx={pageTitleSx}>Cierre de tickets Poka Yoke</Typography>
         <Typography sx={pageSubtitleSx}>
-          Tickets que Mantenimiento marcó como <strong>Resuelto</strong>. Verifique en planta y
-          cierre el ticket cuando confirme que se realizó la corrección.
+          Tickets que Mantenimiento marcó como <strong>Resuelto</strong>. Verifique en planta:
+          cierre el ticket si la corrección es correcta, o <strong>devuélvalo a Mantenimiento</strong>{" "}
+          si hace falta corregir el trabajo.
         </Typography>
 
         <Paper sx={{ ...tablePaperSx, px: 2, py: 1.5, mb: 1.5, display: "flex", gap: 1, flexWrap: "wrap", alignItems: "center" }}>
@@ -254,19 +290,30 @@ export default function TicketsProcesos() {
                     minRows={2}
                     label="Notas de Mantenimiento"
                     value={detalle.notas_resolucion}
-                    InputProps={{ readOnly: true }}
+                    slotProps={{ input: { readOnly: true } }}
                   />
                 ) : null}
                 {puedeCerrar ? (
-                  <TextField
-                    fullWidth
-                    multiline
-                    minRows={3}
-                    label="Notas de verificación / cierre (Procesos)"
-                    value={notasCierre}
-                    onChange={(e) => setNotasCierre(e.target.value)}
-                    helperText="Opcional. Al cerrar, el ticket deja de aparecer en pendientes."
-                  />
+                  <>
+                    <TextField
+                      fullWidth
+                      multiline
+                      minRows={3}
+                      label="Notas de verificación / cierre (Procesos)"
+                      value={notasCierre}
+                      onChange={(e) => setNotasCierre(e.target.value)}
+                      helperText="Opcional. Al cerrar, el ticket deja de aparecer en pendientes."
+                    />
+                    <TextField
+                      fullWidth
+                      multiline
+                      minRows={3}
+                      label="Motivo de devolución a Mantenimiento"
+                      value={notasDevolucion}
+                      onChange={(e) => setNotasDevolucion(e.target.value)}
+                      helperText="Obligatorio si devuelve el ticket. Mantenimiento verá este mensaje."
+                    />
+                  </>
                 ) : (
                   detalle.notas_cierre && (
                     <TextField
@@ -275,7 +322,7 @@ export default function TicketsProcesos() {
                       minRows={2}
                       label="Notas de cierre (Procesos)"
                       value={detalle.notas_cierre}
-                      InputProps={{ readOnly: true }}
+                      slotProps={{ input: { readOnly: true } }}
                     />
                   )
                 )}
@@ -287,14 +334,25 @@ export default function TicketsProcesos() {
               Salir
             </Button>
             {puedeCerrar && (
-              <Button
-                variant="contained"
-                disabled={saving}
-                onClick={cerrarTicket}
-                sx={{ textTransform: "none", bgcolor: BRAND.primary }}
-              >
-                {saving ? "Cerrando…" : "Cerrar ticket"}
-              </Button>
+              <>
+                <Button
+                  variant="outlined"
+                  color="warning"
+                  disabled={devolviendo || saving || !notasDevolucion.trim()}
+                  onClick={devolverAMantenimiento}
+                  sx={{ textTransform: "none" }}
+                >
+                  {devolviendo ? "Devolviendo…" : "Devolver a Mantenimiento"}
+                </Button>
+                <Button
+                  variant="contained"
+                  disabled={saving || devolviendo}
+                  onClick={cerrarTicket}
+                  sx={{ textTransform: "none", bgcolor: BRAND.primary }}
+                >
+                  {saving ? "Cerrando…" : "Cerrar ticket"}
+                </Button>
+              </>
             )}
           </DialogActions>
         </Dialog>

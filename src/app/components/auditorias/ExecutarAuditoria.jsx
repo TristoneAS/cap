@@ -118,6 +118,7 @@ function ExecutarAuditoria({ idAuditoria }) {
   const [preguntasPoka, setPreguntasPoka] = useState([]);
   const [respuestasPoka, setRespuestasPoka] = useState({});
   const [porcentajePoka, setPorcentajePoka] = useState(null);
+  const [pokaAplica, setPokaAplica] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -175,7 +176,9 @@ function ExecutarAuditoria({ idAuditoria }) {
         Object.fromEntries(list.map((p) => [p.id_pregunta, emptyRespuesta(p)])),
       );
       const poka = audData.data.poka_yoke || {};
-      setPokaExenta(poka.exenta || "");
+      const aplicaPoka = poka.aplica !== false;
+      setPokaAplica(aplicaPoka);
+      setPokaExenta(aplicaPoka ? poka.exenta || "" : "");
       const listPoka = poka.preguntas || [];
       setPreguntasPoka(listPoka);
       setRespuestasPoka(
@@ -184,7 +187,7 @@ function ExecutarAuditoria({ idAuditoria }) {
         ),
       );
       setPorcentajePoka(poka.porcentaje != null ? poka.porcentaje : null);
-      if (poka.exenta === "no" && !listPoka.length) {
+      if (aplicaPoka && poka.exenta === "no" && !listPoka.length) {
         try {
           const pokaRes = await fetch("/api/preguntas-poka-yoke");
           const pokaCat = await pokaRes.json();
@@ -287,41 +290,48 @@ function ExecutarAuditoria({ idAuditoria }) {
       const payload = Object.values(respuestas).filter(
         (r) => r.cumple === "si" || r.cumple === "no",
       );
-      if (!pokaExenta) {
-        setError("Indique si el área está exenta de dispositivos Poka Yoke (Sí o No)");
-        return;
-      }
-      const pokaPayload =
-        pokaExenta === "no"
-          ? Object.values(respuestasPoka).filter(
-              (r) => r.cumple === "si" || r.cumple === "no",
-            )
-          : [];
+      let pokaPayload = [];
+      if (pokaAplica) {
+        if (!pokaExenta) {
+          setError("Indique si el área está exenta de dispositivos Poka Yoke (Sí o No)");
+          return;
+        }
+        pokaPayload =
+          pokaExenta === "no"
+            ? Object.values(respuestasPoka).filter(
+                (r) => r.cumple === "si" || r.cumple === "no",
+              )
+            : [];
 
-      if (preguntas.length > 0 && !payload.length && pokaExenta === "si") {
-        setError("Responda las preguntas LPA de esta auditoría");
-        return;
+        if (preguntas.length > 0 && !payload.length && pokaExenta === "si") {
+          setError("Responda las preguntas LPA de esta auditoría");
+          return;
+        }
+        if (
+          pokaExenta === "no" &&
+          preguntasPoka.length > 0 &&
+          !pokaPayload.length &&
+          !payload.length
+        ) {
+          setError("Responda preguntas LPA o del checklist Poka Yoke");
+          return;
+        }
       }
-      if (
-        pokaExenta === "no" &&
-        preguntasPoka.length > 0 &&
-        !pokaPayload.length &&
-        !payload.length
-      ) {
-        setError("Responda preguntas LPA o del checklist Poka Yoke");
-        return;
+
+      const body = {
+        emp_id: empId,
+        is_admin: adminMode,
+        comentario,
+        respuestas: payload,
+      };
+      if (pokaAplica) {
+        body.poka_yoke = { exenta: pokaExenta, respuestas: pokaPayload };
       }
 
       const res = await fetch(`/api/auditorias/${idAuditoria}/respuestas`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          emp_id: empId,
-          is_admin: adminMode,
-          comentario,
-          respuestas: payload,
-          poka_yoke: { exenta: pokaExenta, respuestas: pokaPayload },
-        }),
+        body: JSON.stringify(body),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -440,7 +450,7 @@ function ExecutarAuditoria({ idAuditoria }) {
               }}
             />
           )}
-          {auditoria.estado === "completada" && porcentajePoka != null && (
+          {pokaAplica && auditoria.estado === "completada" && porcentajePoka != null && (
             <Chip
               size="small"
               label={`${porcentajePoka}% Poka Yoke`}
@@ -671,6 +681,8 @@ function ExecutarAuditoria({ idAuditoria }) {
           </Paper>
         )}
 
+        {pokaAplica && (
+          <>
         <Paper
           sx={{
             px: 2,
@@ -714,13 +726,13 @@ function ExecutarAuditoria({ idAuditoria }) {
           )}
         </Paper>
 
-        {pokaExenta === "no" && preguntasPoka.length === 0 && (
+        {pokaAplica && pokaExenta === "no" && preguntasPoka.length === 0 && (
           <Alert severity="info" sx={{ mt: 1.5 }}>
             No hay preguntas Poka Yoke configuradas en el catálogo.
           </Alert>
         )}
 
-        {pokaExenta === "no" && preguntasPoka.length > 0 && (
+        {pokaAplica && pokaExenta === "no" && preguntasPoka.length > 0 && (
           <Paper sx={{ ...tablePaperSx, mt: 1.5 }}>
             <TableContainer>
               <Table size="small">
@@ -892,6 +904,8 @@ function ExecutarAuditoria({ idAuditoria }) {
             </TableContainer>
           </Paper>
         )}
+          </>
+        )}
 
         {!cerrada && (
           <Paper
@@ -953,7 +967,7 @@ function ExecutarAuditoria({ idAuditoria }) {
                     respuestas[p.id_pregunta]?.cumple || p.respuesta?.cumple || "",
                 }));
                 const pokaParaWord =
-                  pokaExenta === "si"
+                  !pokaAplica || pokaExenta === "si"
                     ? []
                     : listaPoka.map((p) => ({
                         texto: p.texto,

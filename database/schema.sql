@@ -248,6 +248,12 @@ CREATE TABLE IF NOT EXISTS ticket_mantenimiento_items (
   KEY idx_tmi_ticket (id_ticket)
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS procesos_areas_poka_yoke (
+  id_area INT NOT NULL PRIMARY KEY,
+  fecha_modificacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_papoka_area FOREIGN KEY (id_area) REFERENCES areas (id_area) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS procesos_clientes (
   id_cliente INT AUTO_INCREMENT PRIMARY KEY,
   cliente VARCHAR(200) NOT NULL,
